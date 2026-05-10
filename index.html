@@ -1,0 +1,1046 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI VideoCall</title>
+
+  <!-- Firebase v9 compat -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0d0f14;
+      --surface: #161b24;
+      --surface2: #1e2535;
+      --border: #2a3348;
+      --accent: #4f8ef7;
+      --accent2: #7c5cbf;
+      --danger: #e05252;
+      --success: #3ecf8e;
+      --text: #e8eaf0;
+      --muted: #6b7a99;
+      --radius: 14px;
+      --shadow: 0 8px 32px rgba(0,0,0,0.45);
+    }
+
+    html, body {
+      height: 100%;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    /* ─── AUTH SCREEN ─── */
+    #auth-screen {
+      position: fixed; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(ellipse at 60% 40%, #1a2540 0%, #0d0f14 70%);
+      z-index: 100;
+    }
+    .auth-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 48px 40px;
+      width: 380px;
+      box-shadow: var(--shadow);
+      animation: fadeUp 0.5s ease;
+    }
+    .auth-logo {
+      width: 54px; height: 54px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      border-radius: 14px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 26px;
+      margin: 0 auto 20px;
+    }
+    .auth-card h1 { text-align: center; font-size: 22px; font-weight: 700; margin-bottom: 6px; }
+    .auth-card p  { text-align: center; color: var(--muted); font-size: 14px; margin-bottom: 32px; }
+
+    .auth-input {
+      width: 100%; padding: 12px 16px;
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 10px; color: var(--text); font-size: 14px;
+      outline: none; transition: border 0.2s;
+      margin-bottom: 12px;
+    }
+    .auth-input:focus { border-color: var(--accent); }
+
+    .btn {
+      width: 100%; padding: 13px;
+      border: none; border-radius: 10px;
+      font-size: 14px; font-weight: 600;
+      cursor: pointer; transition: all 0.2s;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { background: #3a7ae8; }
+    .btn-google {
+      background: #fff; color: #333;
+      border: 1px solid #ddd;
+      margin-top: 12px;
+    }
+    .btn-google:hover { background: #f5f5f5; }
+    .btn-google img { width: 18px; height: 18px; }
+
+    .auth-divider {
+      display: flex; align-items: center; gap: 12px;
+      margin: 16px 0; color: var(--muted); font-size: 13px;
+    }
+    .auth-divider::before, .auth-divider::after {
+      content: ''; flex: 1; height: 1px; background: var(--border);
+    }
+    .auth-toggle {
+      text-align: center; margin-top: 20px; font-size: 13px; color: var(--muted);
+    }
+    .auth-toggle a { color: var(--accent); cursor: pointer; text-decoration: none; }
+    .auth-toggle a:hover { text-decoration: underline; }
+    #auth-error {
+      color: var(--danger); font-size: 13px; text-align: center;
+      min-height: 18px; margin-bottom: 8px;
+    }
+
+    /* ─── BLOCKED SCREEN ─── */
+    #blocked-screen {
+      position: fixed; inset: 0;
+      display: none; align-items: center; justify-content: center;
+      background: rgba(0,0,0,0.92);
+      z-index: 200; flex-direction: column; gap: 20px;
+      text-align: center;
+    }
+    .blocked-icon {
+      width: 72px; height: 72px; border-radius: 50%;
+      background: rgba(224,82,82,0.15); border: 2px solid var(--danger);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 32px;
+    }
+    .blocked-title { font-size: 24px; font-weight: 700; color: var(--danger); }
+    .blocked-msg { color: var(--muted); max-width: 340px; line-height: 1.6; }
+
+    /* ─── MAIN APP ─── */
+    #app-screen {
+      display: none;
+      height: 100vh;
+      flex-direction: column;
+    }
+
+    /* Header */
+    .header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 24px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .header-logo {
+      display: flex; align-items: center; gap: 10px;
+      font-size: 16px; font-weight: 700; letter-spacing: -0.3px;
+    }
+    .logo-dot {
+      width: 28px; height: 28px; border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      display: flex; align-items: center; justify-content: center; font-size: 14px;
+    }
+    .header-user {
+      display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--muted);
+    }
+    .avatar-mini {
+      width: 32px; height: 32px; border-radius: 50%;
+      background: var(--surface2); overflow: hidden;
+      border: 2px solid var(--border);
+    }
+    .avatar-mini img { width: 100%; height: 100%; object-fit: cover; }
+    .btn-logout {
+      padding: 6px 14px; font-size: 12px; font-weight: 600;
+      background: transparent; border: 1px solid var(--border);
+      border-radius: 8px; color: var(--muted); cursor: pointer; transition: all 0.2s;
+    }
+    .btn-logout:hover { border-color: var(--danger); color: var(--danger); }
+
+    /* Main layout */
+    .main-layout {
+      display: grid;
+      grid-template-columns: 220px 1fr 1fr;
+      gap: 0;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ─── LEFT PANEL: Avatars ─── */
+    .panel-avatars {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 20px 16px;
+      overflow-y: auto;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .panel-title {
+      font-size: 11px; font-weight: 700; letter-spacing: 1.2px;
+      color: var(--muted); text-transform: uppercase; padding-bottom: 6px;
+    }
+    .avatar-list { display: flex; flex-direction: column; gap: 10px; }
+    .avatar-card {
+      border-radius: 12px; overflow: hidden;
+      border: 2px solid transparent;
+      cursor: pointer; transition: all 0.2s;
+      position: relative; background: var(--surface2);
+    }
+    .avatar-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+    .avatar-card.selected { border-color: var(--accent); }
+    .avatar-card.selected::after {
+      content: '✓';
+      position: absolute; top: 6px; right: 6px;
+      width: 20px; height: 20px; border-radius: 50%;
+      background: var(--accent); color: #fff;
+      font-size: 11px; display: flex; align-items: center; justify-content: center;
+    }
+    .avatar-card canvas {
+      width: 100%; height: 100px; display: block;
+    }
+    .avatar-label {
+      padding: 8px 10px; font-size: 12px; font-weight: 600;
+      color: var(--text);
+    }
+    .avatar-sub { font-size: 10px; color: var(--muted); }
+
+    /* ─── CENTER PANEL: Camera Input ─── */
+    .panel-video {
+      display: flex; flex-direction: column;
+      background: var(--bg);
+      border-right: 1px solid var(--border);
+    }
+    .panel-video-header {
+      padding: 14px 18px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .panel-label {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 13px; font-weight: 600;
+    }
+    .status-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--muted);
+    }
+    .status-dot.live { background: var(--success); box-shadow: 0 0 8px var(--success); animation: pulse 1.5s infinite; }
+
+    .video-container {
+      flex: 1; display: flex; align-items: center; justify-content: center;
+      padding: 20px; position: relative;
+    }
+    video, canvas {
+      max-width: 100%; max-height: 100%;
+      border-radius: 12px;
+      background: #000;
+    }
+    .video-placeholder {
+      width: 100%; max-width: 400px; aspect-ratio: 16/9;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 2px dashed var(--border);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 12px; color: var(--muted);
+    }
+    .video-placeholder .icon { font-size: 36px; }
+    .video-placeholder p { font-size: 13px; }
+
+    #video-input {
+      width: 100%; max-width: 400px;
+      border-radius: 12px; display: none;
+    }
+
+    /* ─── RIGHT PANEL: AI Output ─── */
+    .panel-output {
+      display: flex; flex-direction: column; background: var(--bg);
+    }
+    .panel-output-header {
+      padding: 14px 18px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    #output-canvas {
+      width: 100%; max-width: 400px;
+      aspect-ratio: 16/9;
+      border-radius: 12px;
+      display: none;
+    }
+
+    /* ─── CONTROLS BAR ─── */
+    .controls-bar {
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 16px 24px;
+      display: flex; align-items: center; justify-content: center; gap: 16px;
+      flex-shrink: 0;
+    }
+    .ctrl-btn {
+      padding: 12px 28px; border-radius: 10px;
+      font-size: 14px; font-weight: 700;
+      cursor: pointer; border: none; transition: all 0.2s;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .ctrl-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important; }
+    .ctrl-btn:not(:disabled):active { transform: scale(0.96); }
+    .btn-start { background: var(--success); color: #0d1f14; }
+    .btn-start:not(:disabled):hover { background: #30b87a; }
+    .btn-stop  { background: var(--danger); color: #fff; }
+    .btn-stop:not(:disabled):hover  { background: #c93e3e; }
+
+    /* Timer */
+    .timer-wrap {
+      display: flex; flex-direction: column; align-items: center; gap: 4px;
+      min-width: 90px;
+    }
+    .timer-display {
+      font-size: 28px; font-weight: 800; letter-spacing: 2px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+    .timer-display.danger { color: var(--danger); }
+    .timer-bar-wrap {
+      width: 80px; height: 4px; border-radius: 2px;
+      background: var(--border); overflow: hidden;
+    }
+    .timer-bar {
+      height: 100%; width: 0%;
+      background: var(--success);
+      transition: width 1s linear, background 0.5s;
+      border-radius: 2px;
+    }
+    .timer-bar.danger { background: var(--danger); }
+    .timer-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; }
+
+    /* ─── TOAST ─── */
+    #toast {
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(60px);
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px 22px;
+      font-size: 13px; color: var(--text);
+      box-shadow: var(--shadow);
+      transition: transform 0.3s ease, opacity 0.3s;
+      opacity: 0; z-index: 999; white-space: nowrap;
+    }
+    #toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+    /* ─── AI BADGE ─── */
+    .ai-badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      border-radius: 6px; padding: 2px 8px;
+      font-size: 10px; font-weight: 700; letter-spacing: 0.5px;
+      color: #fff;
+    }
+
+    /* ─── OVERLAY: No avatar ─── */
+    .overlay-msg {
+      position: absolute; inset: 0; border-radius: 12px;
+      background: rgba(0,0,0,0.7);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; color: var(--muted);
+      pointer-events: none;
+      opacity: 0; transition: opacity 0.3s;
+    }
+    .overlay-msg.visible { opacity: 1; }
+
+    /* ─── ANIMATIONS ─── */
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(20px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    .spinner {
+      width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: #fff; border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  </style>
+</head>
+
+<body>
+
+<!-- ════════════════════════════════════════ BLOCKED SCREEN -->
+<div id="blocked-screen">
+  <div class="blocked-icon">🔒</div>
+  <div class="blocked-title">Dispositivo bloqueado</div>
+  <div class="blocked-msg">
+    Has alcanzado el límite de 10 segundos de sesión.<br>
+    El acceso a este dispositivo ha sido desactivado permanentemente.
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════ AUTH SCREEN -->
+<div id="auth-screen">
+  <div class="auth-card">
+    <div class="auth-logo">🎭</div>
+    <h1>AI VideoCall</h1>
+    <p>Inicia sesión para continuar</p>
+
+    <div id="auth-error"></div>
+
+    <input id="auth-email" class="auth-input" type="email" placeholder="Correo electrónico" />
+    <input id="auth-password" class="auth-input" type="password" placeholder="Contraseña" />
+    <button class="btn btn-primary" id="btn-email-auth">
+      <span id="email-btn-label">Iniciar sesión</span>
+    </button>
+
+    <div class="auth-divider">o</div>
+
+    <button class="btn btn-google" id="btn-google-auth">
+      <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#4285F4" d="M44.5 20H24v8.5h11.8C34.7 33.9 30.1 37 24 37c-7.2 0-13-5.8-13-13s5.8-13 13-13c3.1 0 5.9 1.1 8.1 2.9l6.4-6.4C34.6 5.1 29.6 3 24 3 12.4 3 3 12.4 3 24s9.4 21 21 21c10.5 0 20-7.6 20-21 0-1.3-.2-2.7-.5-4z"/></svg>
+      Continuar con Google
+    </button>
+
+    <div class="auth-toggle">
+      <span id="toggle-text">¿No tienes cuenta?</span>
+      <a id="toggle-mode"> Registrarse</a>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════ MAIN APP -->
+<div id="app-screen">
+
+  <!-- Header -->
+  <header class="header">
+    <div class="header-logo">
+      <div class="logo-dot">🎭</div>
+      AI VideoCall
+    </div>
+    <div class="header-user">
+      <span id="user-email-display"></span>
+      <div class="avatar-mini" id="user-avatar-mini">
+        <img src="" alt="" id="user-photo" />
+      </div>
+      <button class="btn-logout" id="btn-logout">Cerrar sesión</button>
+    </div>
+  </header>
+
+  <!-- Layout -->
+  <div class="main-layout">
+
+    <!-- LEFT: Avatars -->
+    <aside class="panel-avatars">
+      <div class="panel-title">Selecciona tu avatar</div>
+      <div class="avatar-list" id="avatar-list"></div>
+    </aside>
+
+    <!-- CENTER: Camera -->
+    <section class="panel-video">
+      <div class="panel-video-header">
+        <div class="panel-label">
+          <div class="status-dot" id="cam-dot"></div>
+          Cámara en vivo
+        </div>
+        <div class="ai-badge">🎥 INPUT</div>
+      </div>
+      <div class="video-container">
+        <div class="video-placeholder" id="cam-placeholder">
+          <div class="icon">📷</div>
+          <p>Selecciona un avatar<br>e inicia la sesión</p>
+        </div>
+        <video id="video-input" autoplay muted playsinline></video>
+      </div>
+    </section>
+
+    <!-- RIGHT: AI Output -->
+    <section class="panel-output">
+      <div class="panel-output-header">
+        <div class="panel-label">
+          <div class="status-dot" id="ai-dot"></div>
+          Salida IA
+        </div>
+        <div class="ai-badge">✨ AI OUTPUT</div>
+      </div>
+      <div class="video-container" style="position:relative;">
+        <div class="video-placeholder" id="output-placeholder">
+          <div class="icon">🤖</div>
+          <p>El rostro transformado<br>aparecerá aquí</p>
+        </div>
+        <canvas id="output-canvas"></canvas>
+        <div class="overlay-msg" id="avatar-overlay">Selecciona un avatar primero</div>
+      </div>
+    </section>
+
+  </div><!-- /main-layout -->
+
+  <!-- Controls bar -->
+  <div class="controls-bar">
+    <button class="ctrl-btn btn-start" id="btn-start" disabled>
+      ▶ Iniciar sesión de video
+    </button>
+
+    <div class="timer-wrap">
+      <div class="timer-display" id="timer-display">0:00</div>
+      <div class="timer-bar-wrap">
+        <div class="timer-bar" id="timer-bar"></div>
+      </div>
+      <div class="timer-label">límite 10s</div>
+    </div>
+
+    <button class="ctrl-btn btn-stop" id="btn-stop" disabled>
+      ■ Detener
+    </button>
+  </div>
+
+</div><!-- /app-screen -->
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<!-- ════════════════════════════════════════ SCRIPTS -->
+<script>
+// ══════════════════════════════════════════
+//  FIREBASE CONFIG — reemplaza con tus datos
+// ══════════════════════════════════════════
+const FIREBASE_CONFIG = {
+  apiKey:            "TU_API_KEY",
+  authDomain:        "TU_PROJECT.firebaseapp.com",
+  projectId:         "TU_PROJECT_ID",
+  storageBucket:     "TU_PROJECT.appspot.com",
+  messagingSenderId: "TU_SENDER_ID",
+  appId:             "TU_APP_ID"
+};
+
+// ══════════════════════════════════════════
+//  AI API CONFIG (placeholder)
+//  Reemplaza con tu endpoint real de face-swap/avatar IA
+// ══════════════════════════════════════════
+const AI_API = {
+  endpoint: "https://tu-api-de-ia.com/transform",   // endpoint POST
+  apiKey:   "TU_AI_API_KEY",
+  // La función aiTransformFrame() abajo envía un frame base64
+  // y espera una imagen base64 transformada de vuelta.
+};
+
+// ══════════════════════════════════════════
+//  AVATARES — datos SVG embebidos (5 avatares)
+// ══════════════════════════════════════════
+const AVATARS = [
+  {
+    id: 1, name: "Cyberpunk", sub: "Futurista",
+    draw: (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0,0,w,h);
+      g.addColorStop(0, '#0d1b3e'); g.addColorStop(1, '#0a0a1a');
+      ctx.fillStyle = g; ctx.fillRect(0,0,w,h);
+      // face
+      ctx.fillStyle = '#a0c8ff'; ctx.beginPath();
+      ctx.ellipse(w/2, h*0.45, 32, 40, 0, 0, Math.PI*2); ctx.fill();
+      // visor
+      ctx.fillStyle = '#00e5ff'; ctx.globalAlpha = 0.9;
+      ctx.fillRect(w/2-30, h*0.37, 60, 14); ctx.globalAlpha = 1;
+      // hair
+      ctx.fillStyle = '#7b00ff';
+      ctx.beginPath(); ctx.moveTo(w/2-32,h*0.3); ctx.quadraticCurveTo(w/2,h*0.1,w/2+32,h*0.3);
+      ctx.quadraticCurveTo(w/2+32,h*0.15,w/2,h*0.08); ctx.quadraticCurveTo(w/2-32,h*0.15,w/2-32,h*0.3);
+      ctx.fill();
+      // circuit lines
+      ctx.strokeStyle = '#00e5ff'; ctx.lineWidth = 1; ctx.globalAlpha = 0.5;
+      for(let i=0;i<4;i++){ctx.beginPath();ctx.moveTo(0,h*0.6+i*8);ctx.lineTo(w/2-36,h*0.6+i*8);ctx.stroke();}
+      for(let i=0;i<4;i++){ctx.beginPath();ctx.moveTo(w/2+36,h*0.6+i*8);ctx.lineTo(w,h*0.6+i*8);ctx.stroke();}
+      ctx.globalAlpha = 1;
+      // name bar
+      ctx.fillStyle = 'rgba(0,229,255,0.15)';
+      ctx.fillRect(0,h-24,w,24);
+    }
+  },
+  {
+    id: 2, name: "Fantasy", sub: "Élfica",
+    draw: (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0,0,w,h);
+      g.addColorStop(0,'#0e2a1a'); g.addColorStop(1,'#050f08');
+      ctx.fillStyle = g; ctx.fillRect(0,0,w,h);
+      // glow
+      const r = ctx.createRadialGradient(w/2,h*0.4,5,w/2,h*0.4,60);
+      r.addColorStop(0,'rgba(100,255,150,0.2)'); r.addColorStop(1,'transparent');
+      ctx.fillStyle = r; ctx.fillRect(0,0,w,h);
+      // face
+      ctx.fillStyle = '#c8ead0'; ctx.beginPath();
+      ctx.ellipse(w/2,h*0.45,28,36,0,0,Math.PI*2); ctx.fill();
+      // pointed ears
+      ctx.fillStyle = '#c8ead0';
+      ctx.beginPath(); ctx.moveTo(w/2-26,h*0.38); ctx.lineTo(w/2-42,h*0.25); ctx.lineTo(w/2-20,h*0.42); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(w/2+26,h*0.38); ctx.lineTo(w/2+42,h*0.25); ctx.lineTo(w/2+20,h*0.42); ctx.closePath(); ctx.fill();
+      // hair
+      ctx.fillStyle = '#2d8a50';
+      ctx.beginPath(); ctx.ellipse(w/2,h*0.28,34,18,0,0,Math.PI*2); ctx.fill();
+      // crown
+      ctx.strokeStyle = '#64ff96'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(w/2-22,h*0.22); ctx.lineTo(w/2-14,h*0.12); ctx.lineTo(w/2,h*0.18); ctx.lineTo(w/2+14,h*0.12); ctx.lineTo(w/2+22,h*0.22); ctx.stroke();
+      // eyes
+      ctx.fillStyle = '#00ff88'; ctx.beginPath(); ctx.ellipse(w/2-10,h*0.43,4,5,0,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#00ff88'; ctx.beginPath(); ctx.ellipse(w/2+10,h*0.43,4,5,0,0,Math.PI*2); ctx.fill();
+    }
+  },
+  {
+    id: 3, name: "Samurai", sub: "Guerrero",
+    draw: (ctx, w, h) => {
+      ctx.fillStyle = '#1a0a00'; ctx.fillRect(0,0,w,h);
+      // helmet base
+      ctx.fillStyle = '#8b0000';
+      ctx.beginPath(); ctx.arc(w/2,h*0.4,38,Math.PI,0); ctx.closePath(); ctx.fill();
+      // helmet top
+      ctx.fillStyle = '#cc0000';
+      ctx.beginPath(); ctx.arc(w/2,h*0.32,20,0,Math.PI*2); ctx.fill();
+      // face plate
+      ctx.fillStyle = '#d4a96a';
+      ctx.beginPath(); ctx.ellipse(w/2,h*0.5,25,30,0,Math.PI*0.15,Math.PI*0.85); ctx.fill();
+      // mask
+      ctx.fillStyle = '#8b0000'; ctx.globalAlpha=0.7;
+      ctx.fillRect(w/2-22,h*0.56,44,16); ctx.globalAlpha=1;
+      // eyes
+      ctx.fillStyle = '#ff4400';
+      ctx.beginPath(); ctx.ellipse(w/2-9,h*0.46,5,4,0,0,Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(w/2+9,h*0.46,5,4,0,0,Math.PI*2); ctx.fill();
+      // ornament
+      ctx.fillStyle = '#ffd700';
+      ctx.beginPath(); ctx.moveTo(w/2,h*0.08); ctx.lineTo(w/2-5,h*0.2); ctx.lineTo(w/2+5,h*0.2); ctx.closePath(); ctx.fill();
+    }
+  },
+  {
+    id: 4, name: "Astronaut", sub: "Espacial",
+    draw: (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0,0,w,h);
+      g.addColorStop(0,'#050a1a'); g.addColorStop(1,'#0a0a20');
+      ctx.fillStyle = g; ctx.fillRect(0,0,w,h);
+      // stars
+      ctx.fillStyle = '#fff';
+      for(let i=0;i<30;i++){const x=Math.sin(i*97.3)*w/2+w/2;const y=Math.cos(i*41.7)*h/2+h/2;ctx.fillRect(x,y,1,1);}
+      // suit body
+      ctx.fillStyle = '#e0e8f0';
+      ctx.beginPath(); ctx.arc(w/2,h*0.45,42,0,Math.PI*2); ctx.fill();
+      // visor
+      ctx.fillStyle = '#1a3a6a';
+      ctx.beginPath(); ctx.arc(w/2,h*0.45,34,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#2a5abf'; ctx.globalAlpha=0.6;
+      ctx.beginPath(); ctx.arc(w/2-8,h*0.38,12,0,Math.PI*2); ctx.fill();
+      ctx.globalAlpha=1;
+      // reflection
+      ctx.strokeStyle='rgba(255,255,255,0.4)'; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.arc(w/2+10,h*0.38,20,Math.PI*1.1,Math.PI*1.5); ctx.stroke();
+      // suit detail
+      ctx.fillStyle='#c0cad4';
+      ctx.fillRect(w/2-8,h*0.65,16,6); ctx.fillRect(w/2-4,h*0.72,8,4);
+    }
+  },
+  {
+    id: 5, name: "Phantom", sub: "Misterioso",
+    draw: (ctx, w, h) => {
+      ctx.fillStyle = '#0a0a0a'; ctx.fillRect(0,0,w,h);
+      // fog
+      const fog = ctx.createRadialGradient(w/2,h/2,10,w/2,h/2,70);
+      fog.addColorStop(0,'rgba(180,140,255,0.12)'); fog.addColorStop(1,'transparent');
+      ctx.fillStyle=fog; ctx.fillRect(0,0,w,h);
+      // cape/hood
+      ctx.fillStyle='#1a0d2e';
+      ctx.beginPath(); ctx.moveTo(w/2-50,h); ctx.quadraticCurveTo(w/2-40,h*0.3,w/2,h*0.18); ctx.quadraticCurveTo(w/2+40,h*0.3,w/2+50,h); ctx.closePath(); ctx.fill();
+      // face
+      ctx.fillStyle='#e8deff';
+      ctx.beginPath(); ctx.ellipse(w/2,h*0.46,24,30,0,0,Math.PI*2); ctx.fill();
+      // mask
+      ctx.fillStyle='#fff'; ctx.globalAlpha=0.95;
+      ctx.beginPath(); ctx.ellipse(w/2+4,h*0.44,14,18,-0.1,0,Math.PI*2); ctx.fill();
+      ctx.globalAlpha=1;
+      // eyes — glowing
+      ctx.fillStyle='#7c3aed';
+      ctx.beginPath(); ctx.ellipse(w/2-9,h*0.43,4,4,0,0,Math.PI*2); ctx.fill();
+      ctx.shadowColor='#7c3aed'; ctx.shadowBlur=12;
+      ctx.beginPath(); ctx.ellipse(w/2-9,h*0.43,2,2,0,0,Math.PI*2); ctx.fill();
+      ctx.shadowBlur=0;
+      // shadow eye right
+      ctx.fillStyle='#1a0d2e';
+      ctx.beginPath(); ctx.ellipse(w/2+9,h*0.44,5,5,0,0,Math.PI*2); ctx.fill();
+    }
+  }
+];
+
+// ══════════════════════════════════════════
+//  STATE
+// ══════════════════════════════════════════
+let selectedAvatar = null;
+let stream = null;
+let timerInterval = null;
+let seconds = 0;
+let aiInterval = null;
+let isRunning = false;
+let isRegisterMode = false;
+
+const BLOCK_KEY = 'aivideocall_blocked_v1';
+const SESSION_KEY = 'aivideocall_session_v1';
+
+// ══════════════════════════════════════════
+//  INIT
+// ══════════════════════════════════════════
+window.addEventListener('load', () => {
+  // Check device block first
+  if (localStorage.getItem(BLOCK_KEY) === 'true') {
+    showBlocked(); return;
+  }
+
+  // For now, skip auth and show app directly
+  const mockUser = {
+    email: 'usuario@demo.com',
+    displayName: 'Usuario Demo',
+    photoURL: null
+  };
+  showApp(mockUser);
+});
+
+// ══════════════════════════════════════════
+//  SCREENS
+// ══════════════════════════════════════════
+function showBlocked() {
+  document.getElementById('blocked-screen').style.display = 'flex';
+  document.getElementById('auth-screen').style.display  = 'none';
+  document.getElementById('app-screen').style.display   = 'none';
+}
+function showAuth() {
+  document.getElementById('auth-screen').style.display = 'flex';
+  document.getElementById('app-screen').style.display  = 'none';
+}
+function showApp(user) {
+  document.getElementById('auth-screen').style.display = 'none';
+  document.getElementById('app-screen').style.display  = 'flex';
+
+  // User info
+  const emailEl = document.getElementById('user-email-display');
+  emailEl.textContent = user.email || user.displayName || 'Usuario';
+
+  const photo = document.getElementById('user-photo');
+  if (user.photoURL) { photo.src = user.photoURL; photo.style.display = 'block'; }
+  else { photo.style.display = 'none'; }
+
+  buildAvatarList();
+}
+
+// ══════════════════════════════════════════
+//  AUTH LOGIC
+// ══════════════════════════════════════════
+document.getElementById('btn-google-auth').addEventListener('click', async () => {
+  clearAuthError();
+  try {
+    const provider = new firebase.auth.GoogleAuthProvider();
+    await firebase.auth().signInWithPopup(provider);
+  } catch(e) { showAuthError(e.message); }
+});
+
+document.getElementById('btn-email-auth').addEventListener('click', async () => {
+  clearAuthError();
+  const email = document.getElementById('auth-email').value.trim();
+  const pass  = document.getElementById('auth-password').value;
+  if (!email || !pass) { showAuthError('Completa todos los campos'); return; }
+
+  const label = document.getElementById('email-btn-label');
+  label.innerHTML = '<div class="spinner"></div>';
+
+  try {
+    if (isRegisterMode) {
+      await firebase.auth().createUserWithEmailAndPassword(email, pass);
+    } else {
+      await firebase.auth().signInWithEmailAndPassword(email, pass);
+    }
+  } catch(e) {
+    showAuthError(translateFirebaseError(e.code));
+  } finally {
+    label.textContent = isRegisterMode ? 'Crear cuenta' : 'Iniciar sesión';
+  }
+});
+
+document.getElementById('toggle-mode').addEventListener('click', () => {
+  isRegisterMode = !isRegisterMode;
+  clearAuthError();
+  document.getElementById('toggle-text').textContent = isRegisterMode ? '¿Ya tienes cuenta?' : '¿No tienes cuenta?';
+  document.getElementById('toggle-mode').textContent = isRegisterMode ? ' Iniciar sesión' : ' Registrarse';
+  document.getElementById('email-btn-label').textContent = isRegisterMode ? 'Crear cuenta' : 'Iniciar sesión';
+});
+
+document.getElementById('btn-logout').addEventListener('click', async () => {
+  stopSession();
+  // For demo mode, just reload the page
+  location.reload();
+});
+
+function showAuthError(msg) {
+  document.getElementById('auth-error').textContent = msg;
+}
+function clearAuthError() {
+  document.getElementById('auth-error').textContent = '';
+}
+function translateFirebaseError(code) {
+  const map = {
+    'auth/user-not-found':      'No existe una cuenta con este correo.',
+    'auth/wrong-password':      'Contraseña incorrecta.',
+    'auth/email-already-in-use':'Este correo ya está registrado.',
+    'auth/weak-password':       'La contraseña debe tener al menos 6 caracteres.',
+    'auth/invalid-email':       'Correo inválido.',
+    'auth/popup-closed-by-user':'Ventana cerrada. Intenta de nuevo.',
+    'auth/too-many-requests':   'Demasiados intentos. Espera un momento.',
+  };
+  return map[code] || 'Error de autenticación. Intenta de nuevo.';
+}
+
+// ══════════════════════════════════════════
+//  AVATAR LIST
+// ══════════════════════════════════════════
+function buildAvatarList() {
+  const list = document.getElementById('avatar-list');
+  list.innerHTML = '';
+  AVATARS.forEach(av => {
+    const card = document.createElement('div');
+    card.className = 'avatar-card';
+    card.dataset.id = av.id;
+
+    const cvs = document.createElement('canvas');
+    cvs.width  = 200; cvs.height = 100;
+    const ctx = cvs.getContext('2d');
+    av.draw(ctx, 200, 100);
+
+    const label = document.createElement('div');
+    label.className = 'avatar-label';
+    label.innerHTML = `${av.name}<br><span class="avatar-sub">${av.sub}</span>`;
+
+    card.append(cvs, label);
+    card.addEventListener('click', () => selectAvatar(av.id));
+    list.appendChild(card);
+  });
+}
+
+function selectAvatar(id) {
+  selectedAvatar = id;
+  document.querySelectorAll('.avatar-card').forEach(c => {
+    c.classList.toggle('selected', parseInt(c.dataset.id) === id);
+  });
+  document.getElementById('btn-start').disabled = false;
+  document.getElementById('avatar-overlay').classList.remove('visible');
+  showToast('Avatar seleccionado ✓');
+}
+
+// ══════════════════════════════════════════
+//  SESSION CONTROL
+// ══════════════════════════════════════════
+document.getElementById('btn-start').addEventListener('click', startSession);
+document.getElementById('btn-stop').addEventListener('click', () => stopSession(true));
+
+async function startSession() {
+  if (!selectedAvatar) {
+    showToast('⚠️ Selecciona un avatar antes de iniciar');
+    document.getElementById('avatar-overlay').classList.add('visible');
+    setTimeout(() => document.getElementById('avatar-overlay').classList.remove('visible'), 2000);
+    return;
+  }
+
+  // Request camera
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+  } catch(e) {
+    showToast('❌ No se pudo acceder a la cámara');
+    return;
+  }
+
+  isRunning = true;
+  const video = document.getElementById('video-input');
+  video.srcObject = stream;
+  video.style.display = 'block';
+  document.getElementById('cam-placeholder').style.display = 'none';
+  document.getElementById('cam-dot').classList.add('live');
+
+  // Show output canvas
+  const canvas = document.getElementById('output-canvas');
+  canvas.style.display = 'block';
+  canvas.width = 640; canvas.height = 360;
+  document.getElementById('output-placeholder').style.display = 'none';
+  document.getElementById('ai-dot').classList.add('live');
+
+  document.getElementById('btn-start').disabled = true;
+  document.getElementById('btn-stop').disabled = false;
+
+  // Start timer
+  seconds = 0;
+  updateTimer(0);
+  timerInterval = setInterval(() => {
+    seconds++;
+    updateTimer(seconds);
+    if (seconds >= 10) {
+      blockDevice();
+    }
+  }, 1000);
+
+  // Start AI output loop
+  startAiLoop(video, canvas);
+}
+
+function stopSession(manual = false) {
+  if (!isRunning && !stream) return;
+  isRunning = false;
+
+  clearInterval(timerInterval);
+  clearInterval(aiInterval);
+  timerInterval = null; aiInterval = null;
+
+  if (stream) {
+    stream.getTracks().forEach(t => t.stop());
+    stream = null;
+  }
+
+  const video = document.getElementById('video-input');
+  video.srcObject = null;
+  video.style.display = 'none';
+  document.getElementById('cam-placeholder').style.display = 'flex';
+  document.getElementById('cam-dot').classList.remove('live');
+
+  document.getElementById('output-canvas').style.display = 'none';
+  document.getElementById('output-placeholder').style.display = 'flex';
+  document.getElementById('ai-dot').classList.remove('live');
+
+  document.getElementById('btn-start').disabled = (selectedAvatar === null);
+  document.getElementById('btn-stop').disabled = true;
+
+  if (manual && seconds > 0) {
+    showToast(`Sesión finalizada — ${seconds}s registrados`);
+  }
+
+  updateTimer(0);
+}
+
+function updateTimer(s) {
+  const display = document.getElementById('timer-display');
+  const bar     = document.getElementById('timer-bar');
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  display.textContent = `${mins}:${secs.toString().padStart(2,'0')}`;
+
+  const pct = Math.min((s / 10) * 100, 100);
+  bar.style.width = pct + '%';
+
+  if (s >= 7) {
+    display.classList.add('danger');
+    bar.classList.add('danger');
+  } else {
+    display.classList.remove('danger');
+    bar.classList.remove('danger');
+  }
+}
+
+// ══════════════════════════════════════════
+//  DEVICE BLOCK
+// ══════════════════════════════════════════
+function blockDevice() {
+  localStorage.setItem(BLOCK_KEY, 'true');
+
+  // Hard stop everything
+  clearInterval(timerInterval); clearInterval(aiInterval);
+  timerInterval = null; aiInterval = null;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  isRunning = false;
+
+  // Disable all buttons
+  document.getElementById('btn-start').disabled = true;
+  document.getElementById('btn-stop').disabled  = true;
+
+  showBlocked();
+}
+
+// ══════════════════════════════════════════
+//  AI OUTPUT LOOP
+// ══════════════════════════════════════════
+function startAiLoop(videoEl, canvas) {
+  const ctx = canvas.getContext('2d');
+  const av  = AVATARS.find(a => a.id === selectedAvatar);
+
+  let useAI = false; // flip to true when real API is wired
+
+  aiInterval = setInterval(async () => {
+    if (!isRunning) return;
+
+    if (useAI) {
+      // ── REAL AI INTEGRATION ─────────────────────────
+      // 1. Grab current frame as base64
+      const tmp = document.createElement('canvas');
+      tmp.width = videoEl.videoWidth || 640;
+      tmp.height = videoEl.videoHeight || 360;
+      tmp.getContext('2d').drawImage(videoEl, 0, 0);
+      const frameB64 = tmp.toDataURL('image/jpeg', 0.7).split(',')[1];
+
+      // 2. POST to AI endpoint
+      try {
+        const resp = await fetch(AI_API.endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${AI_API.apiKey}` },
+          body: JSON.stringify({ image: frameB64, avatarId: selectedAvatar })
+        });
+        const data = await resp.json();
+        if (data.result) {
+          const img = new Image();
+          img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          img.src = 'data:image/jpeg;base64,' + data.result;
+        }
+      } catch(e) { /* silently continue */ }
+      // ─────────────────────────────────────────────────
+
+    } else {
+      // ── DEMO MODE: show camera + avatar overlay ───────
+      if (videoEl.readyState >= 2) {
+        ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+      }
+
+      // Draw avatar as a semi-transparent overlay top-right
+      const overlayCtx = ctx;
+      overlayCtx.save();
+      overlayCtx.globalAlpha = 0.55;
+      overlayCtx.beginPath();
+      overlayCtx.arc(canvas.width - 56, 56, 50, 0, Math.PI * 2);
+      overlayCtx.clip();
+      const tmpC = document.createElement('canvas');
+      tmpC.width = 100; tmpC.height = 100;
+      av.draw(tmpC.getContext('2d'), 100, 100);
+      overlayCtx.drawImage(tmpC, canvas.width - 106, 6, 100, 100);
+      overlayCtx.restore();
+
+      // Add "DEMO MODE" watermark
+      ctx.fillStyle = 'rgba(255,200,0,0.7)';
+      ctx.font = 'bold 11px system-ui';
+      ctx.fillText('DEMO — conecta tu API de IA', 10, canvas.height - 10);
+    }
+  }, 100); // ~10fps for demo
+}
+
+// ══════════════════════════════════════════
+//  TOAST
+// ══════════════════════════════════════════
+let toastTimeout;
+function showToast(msg, duration = 2800) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => t.classList.remove('show'), duration);
+}
+
+// ══════════════════════════════════════════
+//  CLEANUP on unload
+// ══════════════════════════════════════════
+window.addEventListener('beforeunload', () => {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+});
+</script>
+</body>
+</html>
